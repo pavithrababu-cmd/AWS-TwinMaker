@@ -1,0 +1,10 @@
+- [x] Create project directory structure
+- [ ] Create Python requirements.txt
+- [ ] Create mock data generator script
+- [ ] Create MQTT publisher script
+- [ ] Create AWS CloudFormation template
+- [ ] Create setup and config files
+- [ ] Create README and documentation
+- [ ] Test environment setup
+- [ ] Configure Python environment
+- [ ] Install dependencies

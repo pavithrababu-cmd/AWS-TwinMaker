@@ -1,0 +1,7 @@
+{
+  "region": "us-east-1",
+  "endpoint": "a2u7q6ldr4b399-ats.iot.us-east-1.amazonaws.com",
+  "thing_name": "iot-sensor-publisher",
+  "certificate_id": "bd736d1eb40e6f9fdf43d6c37234d6339d6424e1378bd5dc4599c9df1e692b1e",
+  "certificates_dir": "config/certs"
+}

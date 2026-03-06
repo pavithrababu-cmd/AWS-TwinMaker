@@ -1,0 +1,4 @@
+boto3==1.26.157
+botocore==1.29.157
+paho-mqtt==1.6.1
+python-dotenv==1.0.0

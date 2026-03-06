@@ -1,0 +1,59 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'S3 and IAM setup for AWS TwinMaker IoT integration'
+
+Parameters:
+  WorkspaceName:
+    Type: String
+    Default: iot-sensors-workspace
+    Description: TwinMaker workspace name
+
+Resources:
+  # S3 bucket for TwinMaker scene content
+  TwinMakerBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'twinmaker-content-${AWS::AccountId}'
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  # IAM role for TwinMaker
+  TwinMakerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: twinmaker-iot-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: iottwinmaker.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AdministratorAccess
+      Policies:
+        - PolicyName: TwinMakerPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt TwinMakerBucket.Arn
+                  - !Sub '${TwinMakerBucket.Arn}/*'
+
+Outputs:
+  S3BucketName:
+    Description: S3 bucket for TwinMaker content
+    Value: !Ref TwinMakerBucket
+  
+  TwinMakerRoleArn:
+    Description: TwinMaker IAM Role ARN
+    Value: !GetAtt TwinMakerRole.Arn

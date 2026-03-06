@@ -1,0 +1,145 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Lambda function to update TwinMaker entity properties from IoT Core messages'
+
+Parameters:
+  WorkspaceId:
+    Type: String
+    Default: iot-sensors-workspace
+    Description: TwinMaker workspace ID
+
+Resources:
+  # IAM Role for Lambda
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: TwinMakerUpdatePolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - iottwinmaker:UpdateEntity
+                  - iottwinmaker:GetPropertyValue
+                  - iottwinmaker:GetEntity
+                  - iottwinmaker:GetWorkspace
+                  - iottwinmaker:GetComponentType
+                Resource: '*'
+
+  # Lambda Function
+  TwinMakerPropertyUpdater:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: TwinMakerPropertyUpdater
+      Runtime: python3.10
+      Handler: index.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Timeout: 30
+      Environment:
+        Variables:
+          WORKSPACE_ID: !Ref WorkspaceId
+      Code:
+        ZipFile: |
+          import json
+          import boto3
+          import os
+          
+          twinmaker_client = boto3.client('iottwinmaker')
+          WORKSPACE_ID = os.environ.get('WORKSPACE_ID', 'iot-sensors-workspace')
+          
+          def lambda_handler(event, context):
+              try:
+                  sensor_id = event.get('sensor_id')
+                  readings = event.get('readings', {})
+                  location = event.get('location', {})
+                  
+                  if not sensor_id:
+                      return {'statusCode': 400, 'body': json.dumps('Missing sensor_id')}
+                  
+                  # Prepare component property updates
+                  component_updates = {}
+                  
+                  # Temperature
+                  if 'temperature' in readings:
+                      component_updates['temperature'] = {
+                          'value': {'doubleValue': float(readings['temperature'])}
+                      }
+                  
+                  # Pressure
+                  if 'pressure' in readings:
+                      component_updates['pressure'] = {
+                          'value': {'doubleValue': float(readings['pressure'])}
+                      }
+                  
+                  # Water leak
+                  if 'water_leak' in readings:
+                      component_updates['water_leak'] = {
+                          'value': {'booleanValue': bool(readings['water_leak'])}
+                      }
+                  
+                  # Location
+                  for coord, prop_name in [('x', 'location_x'), ('y', 'location_y'), ('z', 'location_z')]:
+                      if coord in location:
+                          component_updates[prop_name] = {
+                              'value': {'doubleValue': float(location[coord])}
+                          }
+                  
+                  # Update TwinMaker entity using update_entity
+                  if component_updates:
+                      response = twinmaker_client.update_entity(
+                          workspaceId=WORKSPACE_ID,
+                          entityId=sensor_id,
+                          componentUpdates={
+                              'SensorComponent': {
+                                  'propertyUpdates': component_updates
+                              }
+                          }
+                      )
+                      print(f"Updated {sensor_id}: {len(component_updates)} properties")
+                      return {'statusCode': 200, 'body': json.dumps(f'Updated {sensor_id}')}
+                  
+                  return {'statusCode': 400, 'body': json.dumps('No properties to update')}
+                  
+              except Exception as e:
+                  print(f"Error: {str(e)}")
+                  return {'statusCode': 500, 'body': json.dumps(f'Error: {str(e)}')}
+
+  # IoT Permission for Lambda
+  LambdaIoTPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref TwinMakerPropertyUpdater
+      Action: lambda:InvokeFunction
+      Principal: iot.amazonaws.com
+      SourceArn: !Sub 'arn:aws:iot:${AWS::Region}:${AWS::AccountId}:rule/TwinMakerSensorDataRule'
+
+  # IoT Rule
+  TwinMakerIoTRule:
+    Type: AWS::IoT::TopicRule
+    Properties:
+      RuleName: TwinMakerSensorDataRule
+      TopicRulePayload:
+        Sql: SELECT * FROM 'twinmaker/sensors/+'
+        Description: Route sensor data to TwinMaker via Lambda
+        Actions:
+          - Lambda:
+              FunctionArn: !GetAtt TwinMakerPropertyUpdater.Arn
+        RuleDisabled: false
+
+Outputs:
+  LambdaFunctionArn:
+    Description: Lambda function ARN
+    Value: !GetAtt TwinMakerPropertyUpdater.Arn
+  
+  IoTRuleName:
+    Description: IoT Rule name
+    Value: !Ref TwinMakerIoTRule
